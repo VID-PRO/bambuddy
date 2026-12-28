@@ -382,7 +382,11 @@ export function SettingsPage() {
   // Camera tokens and the overlay builder used to live under API Keys; links
   // to them (bookmarks, the wiki, /camera-tokens) open the Camera tab instead.
   const canSeeApiKeysTab = hasPermission('api_keys:read') || hasPermission('settings:update');
-  const canManageWled = !authLoading && hasPermission('inventory:update');
+  // The WLED tab holds two independent sections: per-printer status mapping
+  // (printers:update) and the shelf spool-search highlight (inventory:update).
+  const canManagePrinterWled = !authLoading && hasPermission('printers:update');
+  const canManageSpoolWled = !authLoading && hasPermission('inventory:update');
+  const canManageWled = canManagePrinterWled || canManageSpoolWled;
   const isLegacyCameraLink = tabParam === 'apikeys'
     && ['#card-camera-tokens', '#card-stream-overlay'].includes(window.location.hash);
   const activeTab: TabType = isLegacyEmailTab ? 'users'
@@ -4769,8 +4773,8 @@ export function SettingsPage() {
 
       {activeTab === 'wled' && canManageWled && (
         <>
-          <WLEDSettings />
-          <WLEDSpoolSearchSettings />
+          {canManagePrinterWled && <WLEDSettings />}
+          {canManageSpoolWled && <WLEDSpoolSearchSettings />}
         </>
       )}
 

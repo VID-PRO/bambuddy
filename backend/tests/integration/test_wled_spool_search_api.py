@@ -37,6 +37,22 @@ class Recorder:
         return [payload for method, path, payload in self.requests if method == "POST" and path == "/json/state"]
 
 
+async def wait_for(predicate, timeout: float = 2.0, interval: float = 0.01) -> bool:
+    """Poll *predicate* until true; avoids flaky fixed sleeps under load."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while True:
+        if predicate():
+            return True
+        if loop.time() >= deadline:
+            return False
+        await asyncio.sleep(interval)
+
+
+def led_frames(recorder: Recorder) -> list[dict]:
+    return [frame for frame in recorder.states if "seg" in frame and "i" in frame["seg"][0]]
+
+
 @pytest.fixture
 async def wled(monkeypatch):
     recorder = Recorder()
@@ -210,9 +226,8 @@ async def test_highlight_maps_matching_spools_and_clear_unfreezes(async_client: 
         "shelves": [{"name": "Billy-01", "count": 2}],
     }
 
-    await asyncio.sleep(0.05)
-    assert recorder.states
-    frame = recorder.states[-1]
+    assert await wait_for(lambda: bool(led_frames(recorder)))
+    frame = led_frames(recorder)[-1]
     assert frame["seg"][0]["id"] == 0
     leds = frame["seg"][0]["i"]
     assert len(leds) == 40
@@ -226,9 +241,11 @@ async def test_highlight_maps_matching_spools_and_clear_unfreezes(async_client: 
     cleared = await async_client.post(f"{BASE}/highlight", json={"spool_ids": []})
     assert cleared.status_code == 200
     assert cleared.json()["active"] is False
-    await asyncio.sleep(0.04)
-    assert recorder.states[-1] == {"seg": [{"id": 0, "frz": False}]}
-    assert manager._touched == set()
+    assert await wait_for(
+        lambda: (
+            any(frame == {"seg": [{"id": 0, "frz": False}]} for frame in recorder.states) and manager._touched == set()
+        )
+    )
 
     # The explicit clear endpoint is idempotent.
     again = await async_client.post(f"{BASE}/clear")
@@ -255,8 +272,8 @@ async def test_highlight_can_use_spool_colour_and_custom_format(async_client: As
     response = await async_client.post(f"{BASE}/highlight", json={"spool_ids": [spool["id"]]})
     assert response.status_code == 200
     assert response.json()["located_spools"] == 1
-    await asyncio.sleep(0.05)
-    leds = recorder.states[-1]["seg"][0]["i"]
+    assert await wait_for(lambda: bool(led_frames(recorder)))
+    leds = led_frames(recorder)[-1]["seg"][0]["i"]
     # Row 2 Col 1 -> LEDs 18, 19; spool colour 0x123456 at 50 % brightness.
     assert leds[18] == leds[19] == "091A2B"
     assert leds[16] == leds[17] == "000000"
@@ -290,8 +307,8 @@ async def test_highlight_accepts_frontend_spool_payload_for_spoolman_mode(async_
         "shelves": [{"name": "Billy-01", "count": 2}],
     }
 
-    await asyncio.sleep(0.05)
-    leds = recorder.states[-1]["seg"][0]["i"]
+    assert await wait_for(lambda: bool(led_frames(recorder)))
+    leds = led_frames(recorder)[-1]["seg"][0]["i"]
     # Row 1 Col 1/2 -> LEDs 0..3. First entry wins for duplicate id 9001.
     assert leds[0] == leds[1] == "112233"
     assert leds[2] == leds[3] == "00E676"

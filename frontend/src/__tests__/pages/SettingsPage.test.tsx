@@ -1757,6 +1757,28 @@ describe('SettingsPage', () => {
         expect(presetRequests).toBe(0);
       });
 
+      it('shows only the spool search section for inventory:update without printers:update', async () => {
+        signInWith(['settings:read', 'inventory:update']);
+        let configRequests = 0;
+        server.use(http.get('/api/v1/inventory/wled-search/config', () => {
+          configRequests += 1;
+          return HttpResponse.json({
+            enabled: false,
+            location_format: '{shelf} Row {row} Col {col}',
+            brightness: 100,
+            color: '#00E676',
+            pulse: true,
+            spool_color: false,
+            shelves: [],
+          });
+        }));
+        render(<SettingsPage />);
+        await userEvent.click(await screen.findByRole('button', { name: 'WLED' }));
+        expect(await screen.findByRole('heading', { name: 'Spool search highlighting' })).toBeInTheDocument();
+        expect(document.getElementById('card-wled')).toBeNull();
+        expect(configRequests).toBeGreaterThan(0);
+      });
+
       it('redirects an unauthorized WLED deep link without mounting or loading presets', async () => {
         signInWith(['settings:read']);
         window.history.replaceState({}, '', '/settings?tab=wled');

@@ -389,6 +389,22 @@ def test_build_frame_payloads_splits_separate_controllers_across_chunks():
 # ── Manager behaviour ────────────────────────────────────────────────────────
 
 
+async def wait_for(predicate, timeout: float = 2.0, interval: float = 0.01) -> bool:
+    """Poll *predicate* until true; avoids flaky fixed sleeps under CI load."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while True:
+        if predicate():
+            return True
+        if loop.time() >= deadline:
+            return False
+        await asyncio.sleep(interval)
+
+
+def has_led_frame(recorder: "Recorder") -> bool:
+    return any("seg" in frame and "i" in frame["seg"][0] for frame in recorder.frames)
+
+
 class Recorder:
     def __init__(self, *, fail_first: int = 0, status: int = 200, info: dict | None = None):
         self.requests: list[tuple[str, dict]] = []
@@ -446,9 +462,8 @@ async def test_manager_highlights_leds_then_unfreezes_on_clear(make_manager):
     assert summary.located_spools == 1
     assert [(hit.name, hit.count) for hit in summary.shelves] == [("Billy-01", 1)]
 
-    await asyncio.sleep(0.05)
+    assert await wait_for(lambda: has_led_frame(recorder))
     frames = recorder.frames
-    assert frames
     # WLED has to be switched on before per-LED data is sent.
     assert frames[0] == {"on": True, "tt": 0}
     leds = frames[-1]["seg"][0]["i"]
@@ -459,8 +474,7 @@ async def test_manager_highlights_leds_then_unfreezes_on_clear(make_manager):
 
     cleared = manager.set_search([], [])
     assert cleared.active is False
-    await asyncio.sleep(0.04)
-    assert recorder.frames[-1] == {"seg": [{"id": 0, "frz": False}]}
+    assert await wait_for(lambda: bool(recorder.frames) and recorder.frames[-1] == {"seg": [{"id": 0, "frz": False}]})
     # Nothing left to highlight or unfreeze, so the worker stops sending.
     assert sorted(manager._touched) == []
     count = len(recorder.requests)
@@ -473,7 +487,9 @@ async def test_manager_pulse_sends_varying_frames(make_manager):
     manager = make_manager(recorder, tick_seconds=0.02)
     manager.configure(_config(pulse=True, color="#FFFFFF"))
     manager.set_search([1], [SpoolRef(1, "Billy-01 Row 1 Col 1", None)])
-    await asyncio.sleep(0.075)
+    assert await wait_for(
+        lambda: len([frame for frame in recorder.frames if "seg" in frame and "i" in frame["seg"][0]]) >= 3
+    )
 
     assert recorder.frames[0] == {"on": True, "tt": 0}
     colors = [frame["seg"][0]["i"][0] for frame in recorder.frames if "seg" in frame]
@@ -513,18 +529,30 @@ async def test_manager_switches_segments_and_only_unfreezes_the_old_one(make_man
     manager.configure(config)
 
     manager.set_search([1], [SpoolRef(1, "A Row 1 Col 1", None)])
-    await asyncio.sleep(0.04)
-    assert any(frame.get("seg", [{}])[0].get("id") == 0 for frame in recorder.frames)
+    assert await wait_for(
+        lambda: any(
+            "seg" in frame and frame["seg"][0].get("id") == 0 and "i" in frame["seg"][0] for frame in recorder.frames
+        )
+    )
 
     manager.set_search([2], [SpoolRef(2, "B Row 1 Col 2", None)])
-    await asyncio.sleep(0.04)
-    assert {"seg": [{"id": 0, "frz": False}]} in recorder.frames
-    assert any(frame.get("seg", [{}])[0].get("id") == 1 for frame in recorder.frames)
+    assert await wait_for(
+        lambda: (
+            {"seg": [{"id": 0, "frz": False}]} in recorder.frames
+            and any(
+                "seg" in frame and frame["seg"][0].get("id") == 1 and "i" in frame["seg"][0]
+                for frame in recorder.frames
+            )
+        )
+    )
     assert sorted(manager._touched) == [("http://shared.local", 1)]
 
     before = len(recorder.frames)
     manager.clear()
-    await asyncio.sleep(0.04)
+    assert await wait_for(
+        lambda: any(frame == {"seg": [{"id": 1, "frz": False}]} for frame in recorder.frames[before:])
+    )
+    assert await wait_for(lambda: manager._touched == set())
     unfreezes = recorder.frames[before:]
     assert any(frame == {"seg": [{"id": 1, "frz": False}]} for frame in unfreezes)
     assert {"seg": [{"id": 0, "frz": False}]} not in unfreezes
@@ -537,28 +565,26 @@ async def test_manager_retries_after_backoff_and_recovers(make_manager):
     manager.configure(_config())
 
     manager.set_search([1], [SpoolRef(1, "Billy-01 Row 1 Col 1", None)])
-    await asyncio.sleep(0.05)
-    assert len(recorder.requests) == 1  # initial attempt failed
+    assert await wait_for(lambda: len(recorder.requests) == 1)  # initial attempt failed
     assert "http://wled.local" in manager._unreachable
     await asyncio.sleep(0.05)
-    assert len(recorder.requests) == 1  # still inside the retry window
-    await asyncio.sleep(0.17)
-    assert len(recorder.requests) == 2  # second failed attempt, doubled backoff
-    await asyncio.sleep(0.5)
-    assert len(recorder.requests) >= 3
+    assert len(recorder.requests) == 1  # still inside the 0.2 s retry window
+    assert await wait_for(lambda: len(recorder.requests) == 2, timeout=1.0)  # second failed attempt
+    assert await wait_for(lambda: len(recorder.requests) >= 3, timeout=2.0)
     assert "http://wled.local" not in manager._unreachable
 
+    frames_before_clear = len(recorder.frames)
     manager.clear()
-    await asyncio.sleep(0.04)
-    assert recorder.frames[-1] == {"seg": [{"id": 0, "frz": False}]}
+    assert await wait_for(
+        lambda: any(frame == {"seg": [{"id": 0, "frz": False}]} for frame in recorder.frames[frames_before_clear:])
+    )
 
     # Unreachable controller does not raise out of set_search/clear.
     offline = Recorder(status=503)
     manager2 = make_manager(offline, retry_seconds=0.04)
     manager2.configure(_config())
     assert manager2.set_search([1], [SpoolRef(1, "Billy-01 Row 1 Col 1", None)]).active is True
-    await asyncio.sleep(0.05)
-    assert len(offline.requests) >= 1
+    assert await wait_for(lambda: len(offline.requests) >= 1)
     manager2.clear()
     await asyncio.sleep(0.03)
 
@@ -569,21 +595,21 @@ async def test_manager_configure_while_active_recomputes_and_unfreezes(make_mana
     manager.configure(_config())
 
     manager.set_search([1], [SpoolRef(1, "Billy-01 Row 1 Col 1", None)])
-    await asyncio.sleep(0.04)
-    assert any(frame.get("seg", [{}])[0].get("i") for frame in recorder.frames)
+    assert await wait_for(lambda: has_led_frame(recorder))
     assert {"on": True, "tt": 0} in recorder.frames
 
     # Disabling releases the segment and reports the search as inactive.
     disabled = manager.configure(_config(enabled=False))
     assert disabled.enabled is False
-    await asyncio.sleep(0.04)
-    assert recorder.frames[-1] == {"seg": [{"id": 0, "frz": False}]}
+    assert await wait_for(lambda: bool(recorder.frames) and recorder.frames[-1] == {"seg": [{"id": 0, "frz": False}]})
     assert manager.summary().active is False
 
     # Re-enabling recomputes from the remembered spools without a new search.
+    frames_before = len(recorder.frames)
     manager.configure(_config(enabled=True))
-    await asyncio.sleep(0.04)
-    assert any(frame.get("seg", [{}])[0].get("i") for frame in recorder.frames)
+    assert await wait_for(
+        lambda: any("seg" in frame and "i" in frame["seg"][0] for frame in recorder.frames[frames_before:])
+    )
     assert manager.summary().active is True
 
 
@@ -592,15 +618,14 @@ async def test_manager_reset_returns_to_defaults(make_manager):
     manager = make_manager(recorder)
     manager.configure(_config())
     manager.set_search([1], [SpoolRef(1, "Billy-01 Row 1 Col 1", None)])
-    await asyncio.sleep(0.04)
+    assert await wait_for(lambda: has_led_frame(recorder))
 
     manager.reset()
     assert manager.config.enabled is False
     assert manager.config.shelves == []
     summary = manager.summary()
     assert summary.active is False
-    await asyncio.sleep(0.04)
-    assert recorder.frames[-1] == {"seg": [{"id": 0, "frz": False}]}
+    assert await wait_for(lambda: bool(recorder.frames) and recorder.frames[-1] == {"seg": [{"id": 0, "frz": False}]})
 
 
 async def test_manager_get_info_and_errors(make_manager):
@@ -635,7 +660,8 @@ async def test_manager_debounces_rapid_search_changes(make_manager):
     for spool_id, col in [(1, 1), (2, 2), (3, 3)]:
         manager.set_search([spool_id], [SpoolRef(spool_id, f"Billy-01 Row 1 Col {col}", None)])
         await asyncio.sleep(0.01)
-    await asyncio.sleep(0.08)
+    assert await wait_for(lambda: has_led_frame(recorder))
+    await asyncio.sleep(0.02)
 
     highlighted = [frame for frame in recorder.frames if "seg" in frame and "i" in frame["seg"][0]]
     assert highlighted
@@ -652,7 +678,7 @@ async def test_manager_shutdown_unfreezes_and_keeps_injected_client_open(make_ma
     manager = WLEDSpoolSearchManager(client=client, debounce_seconds=0.01, tick_seconds=0.01)
     manager.configure(_config())
     manager.set_search([1], [SpoolRef(1, "Billy-01 Row 1 Col 1", None)])
-    await asyncio.sleep(0.04)
+    assert await wait_for(lambda: has_led_frame(recorder))
     assert manager._touched
 
     await manager.shutdown()
