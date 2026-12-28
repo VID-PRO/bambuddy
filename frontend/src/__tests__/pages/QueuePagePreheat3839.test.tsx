@@ -123,7 +123,10 @@ describe('QueuePage — a job heating its printer (#3839)', () => {
   it("keeps the ETA moving when the page shows no ETA of its own", async () => {
     // Held back by require_previous_success: no if-started-now ETA, so the
     // page's clock stands still; the heating row must not.
-    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['Date', 'setInterval', 'clearInterval'] });
+    // Keep the fake clock frozen until setSystemTime: shouldAdvanceTime keeps
+    // moving it with real time, so a loaded CI runner made the two ticking
+    // clocks drift apart by minutes before the 31 s advance.
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
     try {
       const start = Date.now();
       const soak = { ...preheat, stage: 'soak', soak_ends_at: new Date(start + 5 * 3600_000).toISOString() };
