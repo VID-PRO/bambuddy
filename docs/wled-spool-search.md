@@ -1,109 +1,110 @@
-# WLED-Spulensuche (Filament-Suche → LEDs am Lagerort)
+# WLED spool search (Filament search → LEDs at the storage location)
 
-Diese Erweiterung verbindet die **Filament-Suche** (Spool Inventory) mit WLED:
-Während du im Filament-Reiter nach Spulen suchst, leuchten die gefundenen
-Spulen auf den WLED-Streifen an ihrem Lagerort auf direkt über
-vorhandene WLED-Controller.
+This extension connects the **Filament search** (Spool Inventory) with WLED:
+while you search the inventory, matching spools light up on the WLED strips at
+their storage location – like **BambuTagger-BuddySearch**, but without extra
+ESP32/LED hardware, directly through existing WLED controllers.
 
-Die Druckerstatus-Presets der bestehenden WLED-Integration bleiben erhalten:
-Die Spulensuche steuert nur die WLED-Segmente der konfigurierten Regale an.
+The printer-status presets of the existing WLED integration stay intact: the
+spool search only drives the WLED segments of the configured shelves.
 
-## 1. WLED vorbereiten
+## 1. Prepare WLED
 
-Für jedes Regal brauchst du einen **WLED-Controller** oder ein **festes
-WLED-Segment** auf einem gemeinsam genutzten Controller:
+Each shelf needs a **WLED controller** or a **fixed WLED segment** on a shared
+controller:
 
-- **Eigener Controller pro Regal:** Standard-Segment `0` verwenden, die LEDs
-  des Regals beginnen bei LED 0.
-- **Gemeinsamer Controller:** In WLED pro Regal ein eigenes Segment anlegen
-  (z. B. Segment 0 = Regal 1, Segment 1 = Regal 2). Die Segment-ID trägst du in
-  Bambuddy ein. Andere Segmente (z. B. für Druckerstatus) werden nicht
-  verändert.
-- Das Segment muss genau so viele LEDs umfassen wie das Regal:
-  `Reihen × Spalten × Pixel pro Spule` (höchstens 300 LEDs pro Regal).
-- Verkabelung/LED-Zuordnung: **zeilenweise im Zickzack ab oben links** – Reihe 1
-  von links nach rechts, Reihe 2 von rechts nach links, Reihe 3 wieder von
-  links nach rechts usw. Eine Spule belegt `Pixel pro Spule` aufeinander
-  folgende LEDs.
-- Segment-Funktionen wie Gruppierung, Abstand, Umkehren (Reverse) oder
-  Spiegelung werden von WLED auf die Indizes angerechnet; die Zuordnung in
-  Bambuddy geht von der einfachen 1:1-Belegung aus.
+- **Own controller per shelf:** use the default segment `0`; the shelf's LEDs
+  start at LED 0.
+- **Shared controller:** create one segment per shelf in WLED (e.g. segment 0 =
+  shelf 1, segment 1 = shelf 2) and enter that segment ID in Bambuddy. Other
+  segments (e.g. for printer status) are not changed. Two shelves cannot use the
+  same controller and segment together.
+- The segment must contain exactly as many LEDs as the shelf grid:
+  `rows × columns × pixels per spool` (at most 300 LEDs per shelf).
+- Wiring / LED order: **row by row in a zigzag from the top left** – row 1 left
+  to right, row 2 right to left, row 3 left to right, and so on. A spool uses
+  `pixels per spool` consecutive LEDs.
+- WLED segment features such as grouping, spacing, reverse or mirroring are
+  applied by WLED to the indices; Bambuddy assumes a 1:1 mapping.
 
-Beispiel mit dem Standardraster (4 Reihen × 5 Spalten × 2 Pixel = 40 LEDs):
+Example with the default grid (4 rows × 5 columns × 2 pixels = 40 LEDs):
 
 ```text
-Reihe 1:  Spule(1,1) Spule(1,2) Spule(1,3) Spule(1,4) Spule(1,5)   → LEDs 0–9
-Reihe 2:  Spule(2,5) Spule(2,4) Spule(2,3) Spule(2,2) Spule(2,1)   → LEDs 10–19
-Reihe 3:  Spule(3,1) Spule(3,2) Spule(3,3) Spule(3,4) Spule(3,5)   → LEDs 20–29
-Reihe 4:  Spule(4,5) Spule(4,4) Spule(4,3) Spule(4,2) Spule(4,1)   → LEDs 30–39
+Row 1:  spool(1,1) spool(1,2) spool(1,3) spool(1,4) spool(1,5)   → LEDs 0–9
+Row 2:  spool(2,5) spool(2,4) spool(2,3) spool(2,2) spool(2,1)   → LEDs 10–19
+Row 3:  spool(3,1) spool(3,2) spool(3,3) spool(3,4) spool(3,5)   → LEDs 20–29
+Row 4:  spool(4,5) spool(4,4) spool(4,3) spool(4,2) spool(4,1)   → LEDs 30–39
 ```
 
-`Billy-01 Row 2 Col 5` liegt damit auf LED 10 und 11 (0-basiert),
-`Billy-01 Row 4 Col 1` auf LED 38 und 39.
+So `Billy-01 Row 2 Col 5` maps to LEDs 10 and 11 (0-based), and
+`Billy-01 Row 4 Col 1` maps to LEDs 38 and 39.
 
-> **Hinweis:** WLED muss netzwerkseitig von Bambuddy erreichbar sein
-> (IP-Adresse oder auflösbarer Hostname, `http://` oder `https://`, keine
-> Zugangsdaten in der URL und keine `.local`-Adresse in Docker-Umgebungen).
+> **Note:** WLED must be reachable from Bambuddy over the network (IP address or
+> resolvable hostname, `http://` or `https://`, no credentials in the URL).
+> `.local` hostnames need working mDNS resolution and may not resolve in Docker.
 
-## 2. Bambuddy konfigurieren
+## 2. Configure Bambuddy
 
-1. **Einstellungen → WLED → Spulensuche-Hervorhebung** öffnen.
-2. **Spulensuche-Hervorhebung aktivieren** anhaken.
-3. **Lagerort-Format** prüfen (Standard: `{shelf} Row {row} Col {col}`).
-   Die Platzhalter `{shelf}`, `{row}` und `{col}` müssen jeweils genau einmal
-   vorkommen; Reihenfolge, Trennzeichen und fester Text sind frei. Beispiele:
+1. Open **Settings → WLED → Spool search highlighting**.
+2. Tick **Enable spool search highlighting**.
+3. Check the **Location format** (default: `{shelf} Row {row} Col {col}`).
+   The placeholders `{shelf}`, `{row}` and `{col}` must each appear exactly
+   once; order, separators and literal text are free. Examples:
    - `{shelf} Row {row} Col {col}` → `Billy-01 Row 4 Col 1`
    - `{shelf}/{row}/{col}` → `Billy-01/4/1`
    - `Regal {shelf} Reihe {row} Spalte {col}` → `Regal Billy-01 Reihe 4 Spalte 1`
    - `{row}-{col}@{shelf}` → `4-1@Billy-01`
-   Groß-/Kleinschreibung und zusätzliche Leerzeichen im Lagerort sind egal.
-4. **Helligkeit**, **Hervorhebungsfarbe**, **Pulsieren** und optional
-   **Spulenfarbe verwenden** einstellen. Ist „Spulenfarbe verwenden“ aktiv,
-   leuchtet jede Spule in ihrer eigenen Filamentfarbe (`rgba` aus Bambuddy),
-   sonst in der Hervorhebungsfarbe.
-5. Bis zu **4 Regale** anlegen: Name (muss dem Regal-Präfix im Lagerort
-   entsprechen, z. B. `Billy-01`), WLED-URL, WLED-Segment, Reihen, Spalten,
-   Pixel pro Spule. Mit **Verbindung testen** prüft man die URL; WLED meldet
-   Name, Version und LED-Anzahl zurück.
-6. **Speichern**.
 
-Die Spulen brauchen einen passenden **Lagerort** im Freitextfeld
-`storage_location` (Spule bearbeiten → Lagerort), z. B.
-`Billy-01 Row 2 Col 5`. Fehlt der Lagerort, passt das Format nicht oder liegt
-Reihe/Spalte außerhalb des Regalrasters, wird die Spule nicht markiert.
+   Case and extra spaces in the storage location do not matter.
+4. Set **Brightness**, **Highlight colour**, **Pulse** and optionally **Use
+   spool colour**. With “Use spool colour”, each spool lights up in its own
+   filament colour (`rgba` from Bambuddy); otherwise the highlight colour is
+   used.
+5. Add up to **4 shelves**: name (must match the shelf prefix in the location,
+   e.g. `Billy-01`), WLED URL, WLED segment, rows, columns, pixels per spool.
+   **Test connection** checks the URL; WLED reports its name, version and LED
+   count back.
+6. Click **Save**.
 
-## 3. Verhalten bei der Suche
+Spools need a matching **storage location** in the free-text field
+`storage_location` (edit spool → storage location), e.g.
+`Billy-01 Row 2 Col 5`. If the location is missing, does not match the format,
+or the row/column is outside the shelf grid, the spool is not highlighted.
 
-- Sobald im **Filament**-Reiter etwas in das Suchfeld eingegeben wird, schickt
-  die Seite die Trefferliste (inkl. aktiv gesetzter Filter-Chips) an Bambuddy.
-- Passende Spulen leuchten auf dem LED-Streifen ihres Regals in der
-  konfigurierten Farbe bzw. Spulenfarbe. Mit Pulsieren blendet die Helligkeit
-  periodisch zwischen 28 % und 100 % (Periode 1,6 s) – wie bei BuddySearch.
-- Wird die Suche geleert, liefert sie keine Treffer oder wird die Seite
-  verlassen, werden die Regal-Segmente wieder freigegeben
-  (`frz: false`); der zuvor in WLED eingestellte Effekt bzw. das
-  Druckerstatus-Preset läuft weiter.
-- War der WLED-Controller aus, schaltet Bambuddy ihn für die Hervorhebung ein
-  (`on: true`). Nach dem Ende der Suche bleibt er eingeschaltet.
-- Nur Regale mit mindestens einem Treffer werden angefasst; andere Segmente
-  auf demselben Controller bleiben unverändert.
-- Eine leere Suche (ohne Suchtext) markiert nichts, auch wenn Filter gesetzt
-  sind.
+## 3. Behaviour during search
 
-## 4. REST-API
+- As soon as text is entered in the **Filament** search box, the page sends
+  the matching spools (including active filter chips) to Bambuddy.
+- Matching spools light up on the LED strip of their shelf in the configured
+  colour or their own colour. With pulse enabled, brightness fades between
+  28 % and 100 % (1.6 s period), matching BuddySearch.
+- When the search is cleared, returns no matches, or the page is left, the
+  shelf segments are released again (`frz: false`) and the previously
+  configured effect / printer status preset continues.
+- If the WLED controller was off, Bambuddy switches it on for the highlight
+  (`on: true`). It stays switched on after the search ends.
+- Shelves without any match are not touched; other segments on the same
+  controller stay untouched.
+- An empty search (no search text) highlights nothing, even when filters are
+  set.
+- Searching works in both the built-in inventory and Spoolman mode: the page
+  sends each match's storage location and colour itself, so no internal spool
+  ID lookup is needed.
 
-Alle Endpunkte liegen unter `/api/v1/inventory/wled-search`.
+## 4. REST API
 
-| Methode | Pfad | Berechtigung | Beschreibung |
+All endpoints live under `/api/v1/inventory/wled-search`.
+
+| Method | Path | Permission | Description |
 | --- | --- | --- | --- |
-| GET | `/config` | `printers:update` | Gespeicherte Konfiguration lesen |
-| PUT | `/config` | `printers:update` | Konfiguration speichern und sofort anwenden |
-| POST | `/highlight` | `inventory:read` | Treffer markieren; leer = löschen |
-| POST | `/clear` | `inventory:read` | Markierung löschen und Segmente freigeben |
-| POST | `/test-connection` | `printers:update` | WLED `/json/info` testen |
+| GET | `/config` | `inventory:update` | Read the stored configuration |
+| PUT | `/config` | `inventory:update` | Save the configuration and apply it immediately |
+| POST | `/highlight` | `inventory:read` | Highlight matches; empty clears |
+| POST | `/clear` | `inventory:read` | Clear the highlight and release segments |
+| POST | `/test-connection` | `inventory:update` | Test WLED `/json/info` |
 
-`POST /highlight` akzeptiert entweder die von der Filament-Seite gesendeten
-Spulendaten (funktioniert auch im Spoolman-Modus):
+`POST /highlight` accepts either the spool data sent by the Filament page
+(works in Spoolman mode too):
 
 ```json
 {
@@ -113,15 +114,14 @@ Spulendaten (funktioniert auch im Spoolman-Modus):
 }
 ```
 
-oder – z. B. für andere Tools – interne Spulen-IDs, die Bambuddy selbst
-nachschlägt:
+or internal spool IDs that Bambuddy looks up itself (e.g. for other tools):
 
 ```json
 {"spool_ids": [12, 13]}
 ```
 
-Leere Listen (`{"spools": []}` bzw. `{"spool_ids": []}`) löschen die
-Markierung. Antwort:
+Empty lists (`{"spools": []}` or `{"spool_ids": []}`) clear the highlight.
+Response:
 
 ```json
 {
@@ -132,35 +132,35 @@ Markierung. Antwort:
 }
 ```
 
-## 5. Grenzen und Hinweise
+`spools` takes precedence when both fields are sent.
 
-- Maximal **4 Regale**, **12 × 12** Raster, **1–8** Pixel pro Spule und
-  **300 LEDs** pro Regal.
-- WLED-Segment-IDs: `0–31`.
-- WLED erhält pro Anfrage höchstens 256 Farben; größere Segmente werden
-  automatisch in mehrere aufeinanderfolgende Anfragen aufgeteilt.
-- Bei nicht erreichbarem WLED wiederholt Bambuddy die Anfrage mit
-  exponentiell wachsendem Abstand (2 s, 4 s, 8 s … höchstens 30 s, ohne die
-  Filament-Seite zu blockieren) und protokolliert einmal eine Warnung. Ein
-  späteres `clear` wird ebenfalls nachgeholt, sobald WLED wieder antwortet.
-- Ein gemeinsames WLED-Segment für Druckerstatus **und** Spulenregal sollte
-  vermieden werden: Solange eine Suche aktiv ist, wird dieses Segment von der
-  Spulenmarkierung überschrieben.
-- Die Konfiguration liegt als Eintrag `wled_spool_search_config` in der
-  Bambuddy-`settings`-Tabelle und wird beim Zurücksetzen der Einstellungen
-  mitgelöscht.
+## 5. Limits and notes
 
-## 6. Umsetzung / Dateien
+- At most **4 shelves**, grid **12 × 12**, **1–8** pixels per spool and
+  **300 LEDs** per shelf.
+- WLED segment IDs: `0–31`.
+- WLED receives at most 256 colours per request; larger shelves are split into
+  several sequential requests automatically.
+- If WLED is unreachable, Bambuddy retries with exponential backoff (2 s, 4 s,
+  8 s … capped at 30 s) without blocking the Filament page and logs one warning,
+  and repeats a pending `clear` once WLED answers again.
+- Do not reuse a shared WLED segment for both printer status and a spool shelf:
+  while a search is active, the spool highlight overwrites that segment.
+- The configuration is stored as the `wled_spool_search_config` entry in
+  Bambuddy's `settings` table and removed by the settings reset.
 
-- `backend/app/schemas/wled_spool_search.py` – Konfigurations- und API-Schemas,
-  Validierung, Lagerort-Vorlage
-- `backend/app/services/wled_spool_search.py` – Lagerort-Parser, Raster- und
-  Farbberechnung, Puls-/Frame-Erzeugung, WLED-Ansteuerung (`WLEDSpoolSearchManager`)
-- `backend/app/api/routes/wled_spool_search.py` – REST-Endpunkte
+## 6. Implementation / files
+
+- `backend/app/schemas/wled_spool_search.py` – configuration and API schemas,
+  validation, location template compiling
+- `backend/app/services/wled_spool_search.py` – location parser, grid and
+  colour computation, pulse/frame generation, WLED control
+  (`WLEDSpoolSearchManager`)
+- `backend/app/api/routes/wled_spool_search.py` – REST endpoints
 - `frontend/src/components/WLEDSpoolSearchSettings.tsx` +
-  `frontend/src/utils/wledSpoolSearch.ts` – Einstellungsbereich im WLED-Tab
-- `frontend/src/pages/InventoryPage.tsx` – Hervorhebung während der
-  Filament-Suche (entprellt, inkl. Aufräumen beim Verlassen der Seite)
+  `frontend/src/utils/wledSpoolSearch.ts` – settings section on the WLED tab
+- `frontend/src/pages/InventoryPage.tsx` – highlight during the Filament search
+  (debounced, cleaned up when leaving the page)
 - Tests:
   - `backend/tests/unit/services/test_wled_spool_search.py`
   - `backend/tests/integration/test_wled_spool_search_api.py`
