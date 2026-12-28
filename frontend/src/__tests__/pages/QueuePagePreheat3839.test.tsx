@@ -140,8 +140,10 @@ describe('QueuePage — a job heating its printer (#3839)', () => {
 
       // Ten minutes on, the soak has ten minutes less: the finish stays put.
       const eta = within(mine).getByTestId('queue-item-eta').textContent ?? '';
-      const finish = start + 6 * 3600_000;
-      const expected = [-1, 0, 1].map((m) => `ETA ${formatETA(m, 'system', i18n.t, finish)}`);
+      // Format relative to the test's start, not to the finish time: using the
+      // finish (6 h later) as the clock loses the "Tomorrow" day label whenever
+      // start+6h crosses midnight (e.g. CI in UTC running in the evening).
+      const expected = [-1, 0, 1].map((m) => `ETA ${formatETA(6 * 60 + m, 'system', i18n.t, start)}`);
       expect(expected).toContain(eta);
     } finally {
       vi.useRealTimers();
