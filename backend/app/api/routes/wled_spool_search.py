@@ -51,7 +51,7 @@ async def load_wled_spool_search_config(db: AsyncSession) -> WLEDSpoolSearchConf
 @router.get("/config", response_model=WLEDSpoolSearchConfig)
 async def get_wled_spool_search_config(
     db: AsyncSession = Depends(get_db, scope="function"),
-    _: User | None = RequirePermissionIfAuthEnabled(Permission.PRINTERS_UPDATE),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
     """Return the WLED spool-search configuration."""
     return await load_wled_spool_search_config(db)
@@ -61,7 +61,7 @@ async def get_wled_spool_search_config(
 async def update_wled_spool_search_config(
     config: WLEDSpoolSearchConfig,
     db: AsyncSession = Depends(get_db, scope="function"),
-    _: User | None = RequirePermissionIfAuthEnabled(Permission.PRINTERS_UPDATE),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
     """Save the WLED spool-search configuration and apply it immediately."""
     await set_setting(db, SETTINGS_KEY, config.model_dump_json())
@@ -113,7 +113,7 @@ async def clear_wled_spool_highlight(
 @router.post("/test-connection", response_model=WLEDSpoolConnectionInfo)
 async def test_wled_spool_connection(
     request: WLEDSpoolTestConnectionRequest,
-    _: User | None = RequirePermissionIfAuthEnabled(Permission.PRINTERS_UPDATE),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
     """Check WLED connectivity and return identity plus LED/segment limits."""
     try:

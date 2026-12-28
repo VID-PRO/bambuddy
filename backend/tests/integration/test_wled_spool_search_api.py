@@ -351,3 +351,38 @@ async def test_test_connection_reports_wled_http_errors(async_client: AsyncClien
     assert response.status_code == 502
     assert response.json()["detail"] == "WLED returned HTTP 503"
     await manager._client.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_api_key_with_inventory_scope_can_manage_wled_config(async_client: AsyncClient, wled, db_session):
+    """SpoolBuddy's standard API key (can_manage_inventory) can read/write config and test WLED."""
+    from backend.app.core.auth import generate_api_key
+    from backend.app.models.api_key import APIKey
+    from backend.app.models.settings import Settings
+
+    db_session.add(Settings(key="auth_enabled", value="true"))
+    full_key, key_hash, key_prefix = generate_api_key()
+    db_session.add(
+        APIKey(
+            name="spoolbuddy",
+            key_hash=key_hash,
+            key_prefix=key_prefix,
+            can_read_status=True,
+            can_manage_inventory=True,
+            enabled=True,
+        )
+    )
+    await db_session.commit()
+    headers = {"X-API-Key": full_key}
+
+    config = await async_client.get(f"{BASE}/config", headers=headers)
+    assert config.status_code == 200, config.text
+    saved = await async_client.put(f"{BASE}/config", json=config_payload(), headers=headers)
+    assert saved.status_code == 200, saved.text
+    tested = await async_client.post(f"{BASE}/test-connection", json={"url": "http://wled.local"}, headers=headers)
+    assert tested.status_code == 200, tested.text
+
+    # The highlight endpoint only needs can_read_status.
+    highlighted = await async_client.post(f"{BASE}/highlight", json={"spool_ids": []}, headers=headers)
+    assert highlighted.status_code == 200, highlighted.text
