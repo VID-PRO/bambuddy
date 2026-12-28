@@ -2403,7 +2403,7 @@ export default {
     spoolSearch: {
       shelfNamePlaceholder: "z. B. Billy-01",
       title: "Spulensuche-Hervorhebung",
-      description: "Während du den Filamentbestand durchsuchst, leuchten passende Spulen auf den WLED-Streifen ihres Regals auf. Presets für den Druckerstatus bleiben unberührt.",
+      description: "Während Sie den Filamentbestand durchsuchen, leuchten passende Spulen auf den WLED-Streifen ihres Regals auf. Presets für den Druckerstatus bleiben unberührt.",
       optionsSection: "Hervorhebungsoptionen",
       enabled: "Hervorhebung der Spulensuche aktivieren",
       locationFormat: "Lagerort-Format",
