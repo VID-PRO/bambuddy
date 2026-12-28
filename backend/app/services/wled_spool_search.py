@@ -572,9 +572,13 @@ class WLEDSpoolSearchManager:
         def clean(value: object) -> str | None:
             return value.strip() if isinstance(value, str) and value.strip() else None
 
-        leds = payload.get("leds") if isinstance(payload.get("leds"), dict) else {}
-        led_count = leds.get("count") if isinstance(leds.get("count"), int) else None
-        max_segments = leds.get("maxseg") if isinstance(leds.get("maxseg"), int) else None
+        raw_leds = payload.get("leds")
+        if not isinstance(raw_leds, dict):
+            raw_leds = {}
+        count_value = raw_leds.get("count")
+        max_segments_value = raw_leds.get("maxseg")
+        led_count = count_value if isinstance(count_value, int) else None
+        max_segments = max_segments_value if isinstance(max_segments_value, int) else None
         return WLEDSpoolConnectionInfo(
             name=clean(payload.get("name")),
             version=clean(payload.get("ver")),
